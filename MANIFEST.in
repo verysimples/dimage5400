@@ -1,0 +1,3 @@
+include LICENSE README.md
+recursive-include tests/data *
+include tools/udev-5400.sh

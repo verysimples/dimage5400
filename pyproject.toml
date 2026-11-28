@@ -1,0 +1,46 @@
+[project]
+name = "dimage5400"
+version = "0.1.0"
+description = "Driver for the Konica Minolta DiMAGE Scan Elite 5400 and 5400 II film scanners"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "verysimples", email = "verysimples@proton.me" }]
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Graphics :: Capture :: Scanners",
+]
+dependencies = [
+    "pyusb>=1.2",
+    "numpy>=1.26",
+    "tifffile>=2024.1",
+    "libusb-package>=1.0.26; sys_platform == 'win32'",
+]
+
+[project.urls]
+Homepage = "https://github.com/verysimples/dimage5400"
+Issues = "https://github.com/verysimples/dimage5400/issues"
+
+[project.scripts]
+dimage5400 = "dimage5400.__main__:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["dimage5400.scanner.Exposure", "Exposure"]
