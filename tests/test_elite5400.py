@@ -7,7 +7,7 @@ from dimage5400.models import ELITE_5400, ELITE_5400_II
 from dimage5400.protocol import Window, motor_ramp
 from dimage5400.scanner import Scanner
 
-# A SCAN_INFO block from a 2700 dpi preview and the ramp table the unit ran with; this one
+# A SCAN_INFO block from a 2700 dpi preview and the ramp table sent in reply, from a USB trace; this one
 # carries no start kick, so every byte is the ramp itself.
 INFO = bytes.fromhex("00fc000100008556003252d0005800180002000000000000")
 SENT = bytes.fromhex(

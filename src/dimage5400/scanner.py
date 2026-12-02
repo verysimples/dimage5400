@@ -40,8 +40,8 @@ Progress = Callable[[float, str], None]
 
 CALIB_LINES = 30
 
-# Elite 5400 calibration window flags per Grain Dissolver position, (dark, white), as the
-# unit's calibration expects them. Bit 0 is the Grain Dissolver; the other bits are copied, not understood.
+# Elite 5400 calibration window flags per Grain Dissolver position, (dark, white), as seen
+# in USB traces. Bit 0 is the Grain Dissolver; the other bits are copied, not understood.
 CALIB_FLAGS_5400 = {True: (0x11, 0x05), False: (0x10, 0x00)}
 
 
@@ -583,7 +583,7 @@ class Scanner:
         progress: Progress = _noop,
         cancel=None,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """The in-place sweep, command for command as the unit expects it: the film stays put while
+        """The in-place sweep, command for command as seen in USB traces: the film stays put while
         the focus motor steps through its travel and one 5400 dpi line is read per step.
 
         The probe read lights and settles the lamp. Returns (positions, lines (steps, width, 3)).
@@ -646,10 +646,10 @@ class Scanner:
     def _focus_sweep_5400(
         self, *, x: int, y: int, width: int, progress: Progress = _noop, cancel=None
     ) -> tuple[np.ndarray, np.ndarray]:
-        """The Elite 5400's sweep, as the unit expects it: the motor starts at FOCUS_SWEEP_START and
+        """The Elite 5400's sweep, as seen in USB traces: the motor starts at FOCUS_SWEEP_START and
         the unit steps it down one position per line of a single 8-bit read, film in place.
 
-        Exposures are fixed focus exposures; the sweep never uses the Grain Dissolver.
+        Exposures are the fixed focus exposures seen in USB traces; the sweep never uses the Grain Dissolver.
         """
         width = width // 16 * 16
         n = FOCUS_SWEEP_LINES

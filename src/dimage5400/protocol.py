@@ -1,7 +1,7 @@
 """Command set of the DiMAGE Scan Elite 5400 and 5400 II (Avision SCSI dialect, Minolta extensions).
 
-Field layouts are the ones this unit accepts; names follow SANE's avision backend where the
-two agree.
+Field layouts come from USB traces of existing scanning software; names follow SANE's avision
+backend where the two agree.
 """
 
 from __future__ import annotations
@@ -308,7 +308,7 @@ class Protocol:
         self.t.command(bytes([OP_OBJECT_POSITION, 0x02]), timeout_ms=60_000)
 
 
-# Feed motor ramps the Elite 5400 asks for, as recorded from the unit: step intervals falling from
+# Feed motor ramps the Elite 5400 asks for, from USB traces of existing scanning software: step intervals falling from
 # start to plateau, as offsets above the plateau, keyed by (start - plateau, table length).
 # Run-length encoded (offset, count); the last entry, one below the plateau, ends the table.
 # fmt: off
