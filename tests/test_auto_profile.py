@@ -8,7 +8,7 @@ from dimage5400 import paths
 from dimage5400.models import ELITE_5400, ELITE_5400_II
 from dimage5400.process import band_weights, profile_from_flip
 from dimage5400.response import ExposureResponse, fit, response_path, signal_above_dark, with_response
-from dimage5400.workflow import SlotSurvey, pick_profile_slots
+from dimage5400.workflow import OPEN_FLOOR, OPEN_RATIO, SlotSurvey, _describe, pick_profile_slots
 
 W, STEP = 1300, 4
 COLS = np.arange(W)
@@ -125,3 +125,26 @@ def test_a_holder_with_no_clear_base_or_no_open_slot_says_so() -> None:
         pick_profile_slots([_slot(1, 0.04, 0.0, 0.29), _slot(2, 0.99, 1.0, float("inf"))])
     with pytest.raises(ValueError, match="empty"):
         pick_profile_slots([_slot(1, 0.15, 0.0, 0.03), _slot(2, 0.04, 0.0, 0.29)])
+
+
+def test_an_empty_slot_is_found_below_the_calibration_light() -> None:
+    # The holder's opening passed 82% of the calibration light on a 5400 II with an LED strip.
+    rng = np.random.default_rng(2)
+    empty = 0.82 + rng.normal(0, 0.01, (200, 300))
+    base = 0.11 + rng.normal(0, 0.002, (200, 300))
+    level = max(OPEN_FLOOR, OPEN_RATIO * float(np.median(empty)))
+    survey = [_describe(1, base, level), _describe(2, empty, level)]
+    assert survey[1].open_rows > 0.9 and survey[0].open_rows == 0.0
+    assert pick_profile_slots(survey) == (1, 2)
+
+
+def test_a_reading_that_falls_under_an_earlier_one_is_left_out() -> None:
+    # A glitched reading at 350 among steady ones.
+    from dimage5400.response import EXPOSURES
+
+    gains = [1.0, 1.4921, 1.9817, 2.4684, 2.9521, 0.3016, 3.9639, 3.9741, 3.9807]
+    r = fit(EXPOSURES, np.array(gains)[:, None])
+    assert r.dropped == (350,)
+    assert r.ceiling == 404
+    assert r.ceiling_gain == pytest.approx(3.973, abs=1e-3)
+    assert r.misfit < 0.01

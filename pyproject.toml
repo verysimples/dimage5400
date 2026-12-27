@@ -1,6 +1,6 @@
 [project]
 name = "dimage5400"
-version = "0.1.0"
+version = "0.1.1"
 description = "Driver for the Konica Minolta DiMAGE Scan Elite 5400 and 5400 II film scanners"
 readme = "README.md"
 requires-python = ">=3.11"

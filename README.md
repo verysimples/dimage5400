@@ -54,7 +54,8 @@ Every scanner's light is a little different. Some of the unevenness only shows w
 light path, so the normal calibration can't remove it. The profile measures it once on your own
 unit.
 
-You need a strip with a clear frame on it (an unexposed frame or the leader), loaded so that at
+You need a strip with a clear frame on it: developed film with no image, such as the unexposed
+end of a negative roll (not the leader, which comes out dark on negatives). Load it so that at
 least one slot has no film, or is only partly covered by the end of the strip. No picture is
 needed.
 
@@ -69,8 +70,10 @@ scans and cancels out; what stays put belongs to the scanner. Each colour keeps 
 repeats between the two passes and drops what doesn't, so no settings are needed for different
 lamps.
 
-The first pass also measures the unit's exposure response, which auto exposure then uses. On the
-5400, run it once more with `--grain-dissolver`.
+The first pass also measures the unit's exposure response, which auto exposure then uses. Some
+replacement lamps can't drive the longest exposures: the measurement stops at the first one that
+gives no real scan and keeps auto exposure below it. On the 5400, run it once more with
+`--grain-dissolver`.
 
 Profiles and calibrations are saved in `~/.local/share/dimage5400/` (`%LOCALAPPDATA%\dimage5400\`
 on Windows). They describe one physical scanner, so don't share them between units.

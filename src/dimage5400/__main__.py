@@ -12,7 +12,7 @@ import numpy as np
 from dimage5400.paths import readable
 from dimage5400.process import PROFILE_BANDS, correct, default_profile_path, profile_from_flip, to_uint16
 from dimage5400.protocol import OPTICAL_DPI
-from dimage5400.scanner import Exposure, Scanner
+from dimage5400.scanner import Exposure, Scanner, ScannerError
 from dimage5400.workflow import load_profile, measure_exposure_response, pick_profile_slots, scan_frame, survey_slots
 
 
@@ -162,7 +162,20 @@ def _measure_exposure(scanner: Scanner, slot: int) -> None:
     except ValueError as exc:
         print(f"exposure response not measured ({exc}); keeping the {scanner.model.name}'s figures")
         return
+    except InterruptedError:
+        raise
+    except (ScannerError, OSError) as exc:
+        raise SystemExit(
+            f"the scanner stopped answering while measuring exposure ({exc}). What was measured before"
+            " that is saved. Switch the scanner off and on with the holder out, then run the same"
+            " command with --keep-exposure."
+        ) from None
     print(f"exposure response: signal rises {r.ceiling_gain:.2f}x by exposure {r.ceiling}, then stops")
+    if r.failed_at is not None:
+        print(f"  note: stopped at exposure {r.failed_at}, which gave no real scan: {r.failure}")
+        print("  this lamp can't drive longer exposures; auto exposure stays below that")
+    if r.dropped:
+        print(f"  note: left out the reading at exposure {', '.join(map(str, r.dropped))}: it fell under an earlier one")
     if r.misfit > 0.05:
         points = dict(zip(r.exposures, r.gains, strict=True))
         print(f"  note: the measured points stray up to {r.misfit:.0%} from a straight line: {points}")

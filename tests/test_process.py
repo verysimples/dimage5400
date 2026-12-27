@@ -1,11 +1,13 @@
 import numpy as np
 import pytest
 
+from dimage5400.models import ELITE_5400, ELITE_5400_II
 from dimage5400.process import (
     CEILING_GAIN,
     EXPOSURE_CEILING,
     ScannerProfile,
     _bin_to_window,
+    applied_exposure,
     correct,
     exposure_gain,
     profile_from_flip,
@@ -109,3 +111,29 @@ def test_line_sharpness_prefers_sharp_lines() -> None:
     lines = np.stack([edge, blurred]) + rng.normal(0, 5, (2, 128))
     sharp, soft = line_sharpness(lines)
     assert sharp > soft
+
+
+def test_the_5400_ii_exposes_every_colour_at_the_lowest_setting() -> None:
+    cal = _calibration()
+    pixels = SENSOR_PIXELS // 4
+    white = _bin_to_window(cal.white, 0, 4, pixels)
+    dark = _bin_to_window(cal.dark, 0, 4, pixels)
+    transmission = np.array([0.4, 0.2, 0.1])
+    asked = (100, 300, 300)
+    # What the unit delivers for this window: every colour at exposure 100.
+    rgb = dark + (white - dark) * transmission
+    raw = RawScan(
+        rgb=np.broadcast_to(rgb, (8, pixels, 3)).astype(np.float32),
+        ir=None,
+        window=_window(1350, pixels, 8, asked),
+        exposure=Exposure(*asked, 100),
+        focus=None,
+    )
+    out, _ = correct(raw, cal, None)
+    assert np.allclose(out, transmission, rtol=1e-4)
+
+
+def test_applied_exposure_follows_the_model() -> None:
+    asked = Exposure(391, 511, 511, 100)
+    assert applied_exposure(asked, ELITE_5400_II) == Exposure(391, 391, 391, 100)
+    assert applied_exposure(asked, ELITE_5400) == asked

@@ -35,6 +35,8 @@ class Model:
     ceiling_gain: float
     # The sensor reads across the film right to left: images are flipped after correction.
     mirrored: bool = False
+    # The unit exposes all three colours at the lowest of the window's three exposures.
+    shared_exposure: bool = False
 
 
 GRAIN_DISSOLVER = 0x01
@@ -55,6 +57,7 @@ ELITE_5400_II = Model(
     data_stem="",
     exposure_ceiling=200,
     ceiling_gain=1.975,
+    shared_exposure=True,
 )
 
 ELITE_5400 = Model(

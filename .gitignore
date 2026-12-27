@@ -9,3 +9,4 @@ captures/
 *.npy
 *.npz
 *.tif
+!tests/data/*.npz

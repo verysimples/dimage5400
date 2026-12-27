@@ -26,6 +26,17 @@ CLIP = 62_000
 # Gains this close to the highest one count as on the plateau.
 PLATEAU = 0.97
 
+# Signal never falls as exposure rises: a reading this far under an earlier one is a bad scan.
+DROP = 0.97
+
+# A longer exposure never scans faster: a scan quicker than this share of the slowest earlier
+# one (not counting the first, which also moves the carriage) did not expose as asked.
+SLOWER = 0.85
+
+# The film is the same in every scan, so each colour's gain over exposure 100 is the same;
+# colours whose gains differ by more than this ratio mean the scan did not read the film.
+AGREE = 1.10
+
 
 @dataclass(frozen=True)
 class ExposureResponse:
@@ -36,6 +47,11 @@ class ExposureResponse:
     gains: tuple[float, ...]
     # Largest departure of a measured gain from the fitted line, as a fraction.
     misfit: float
+    # Exposures whose reading fell under an earlier one and was left out of the fit.
+    dropped: tuple[int, ...] = ()
+    # The first exposure that gave no real scan, and why; the exposures above it were not tried.
+    failed_at: int | None = None
+    failure: str = ""
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -50,6 +66,9 @@ class ExposureResponse:
             exposures=tuple(int(v) for v in d["exposures"]),
             gains=tuple(float(v) for v in d["gains"]),
             misfit=float(d["misfit"]),
+            dropped=tuple(int(v) for v in d.get("dropped", ())),
+            failed_at=d.get("failed_at"),
+            failure=str(d.get("failure", "")),
         )
 
 
@@ -77,6 +96,10 @@ def fit(exposures: list[int] | tuple[int, ...], signal: np.ndarray) -> ExposureR
     if not usable.any():
         raise ValueError("every channel clipped or read no signal; measure on a denser slot")
     gains = (signal[:, usable] / signal[0, usable]).mean(axis=1)
+    earlier = np.maximum.accumulate(gains)
+    keep = gains >= DROP * earlier
+    dropped = tuple(int(v) for v in e[~keep])
+    e, gains = e[keep], gains[keep]
     top = float(gains.max())
     rising = (e > 100) & (gains < PLATEAU * top)
     if rising.any():
@@ -101,7 +124,27 @@ def fit(exposures: list[int] | tuple[int, ...], signal: np.ndarray) -> ExposureR
         exposures=tuple(int(v) for v in e),
         gains=tuple(round(float(g), 4) for g in gains),
         misfit=round(misfit, 4),
+        dropped=dropped,
     )
+
+
+def failed_reading(first: np.ndarray, latest: np.ndarray, dark: np.ndarray, seconds: list[float]) -> str | None:
+    """Why the latest scan of the measurement is not a real reading of the film, or None.
+
+    `first` and `latest` are the (lines, pixels, 3) raw scans at exposure 100 and at the newest
+    exposure; `seconds` the time each scan so far took, newest last. Some lamps cannot drive a
+    long exposure: the unit then returns a flat, colourless image, quicker than a shorter
+    exposure took, or stops answering altogether.
+    """
+    if len(seconds) > 2 and seconds[-1] < SLOWER * max(seconds[1:-1]):
+        return f"it took {seconds[-1]:.1f} s, quicker than the {max(seconds[1:-1]):.1f} s of a shorter exposure"
+    pair = signal_above_dark([first, latest], dark)
+    usable = ~np.isnan(pair).any(axis=0) & (pair[0] > 0)
+    if usable.sum() >= 2:
+        gains = pair[1, usable] / pair[0, usable]
+        if gains.min() <= 0 or gains.max() / gains.min() > AGREE:
+            return "its colours no longer follow the film (gains " + " ".join(f"{g:.2f}" for g in gains) + ")"
+    return None
 
 
 def signal_above_dark(raws: list[np.ndarray], dark: np.ndarray) -> np.ndarray:

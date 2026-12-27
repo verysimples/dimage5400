@@ -6,7 +6,7 @@ Every step works on float data from the unit's flat-shaded, identity-gamma outpu
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +28,14 @@ PROFILE_BANDS = (1, 3, 5, 9, 17, 33, 65, 129)
 # uint16 code for transmission 1.0. The headroom above it keeps specular highlights through
 # clear film and a slightly hot calibration from clipping.
 UNITY_CODE = 60_000
+
+
+def applied_exposure(exposure: Exposure, model: Model) -> Exposure:
+    """The exposure the unit gives each colour for a window asking for `exposure`."""
+    if not model.shared_exposure:
+        return exposure
+    e = min(exposure.rgb)
+    return replace(exposure, r=e, g=e, b=e)
 
 
 def exposure_gain(value: int, model: Model = ELITE_5400_II) -> float:
@@ -114,9 +122,10 @@ def correct(
     """Raw scan to linear transmission: (rgb float32 (H, W, 3), ir float32 (H, W) or None)."""
     w = raw.window
     step = OPTICAL_DPI // w.dpi
-    dark = _bin_to_window(dark_at(cal, raw.exposure), w.x, step, w.pixels)
+    exposure = applied_exposure(raw.exposure, raw.model)
+    dark = _bin_to_window(dark_at(cal, exposure), w.x, step, w.pixels)
     white = _bin_to_window(cal.white, w.x, step, w.pixels)
-    gain = np.array([exposure_gain(v, raw.model) for v in raw.exposure.rgb])
+    gain = np.array([exposure_gain(v, raw.model) for v in exposure.rgb])
     rgb = (raw.rgb - dark) / np.maximum(white - dark, 1.0) / gain
 
     ir = None

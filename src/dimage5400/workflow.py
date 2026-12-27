@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, replace
 
 import numpy as np
 
 from dimage5400.models import ELITE_5400_II, Model
 from dimage5400.paths import readable
-from dimage5400.process import ScannerProfile, _bin_to_window, correct, default_profile_path, exposure_gain
+from dimage5400.process import (
+    ScannerProfile,
+    _bin_to_window,
+    applied_exposure,
+    correct,
+    default_profile_path,
+    exposure_gain,
+)
 from dimage5400.protocol import EXPOSURE_NOMINAL, OPTICAL_DPI
-from dimage5400.response import EXPOSURES, ExposureResponse, fit, response_path, signal_above_dark
+from dimage5400.response import EXPOSURES, ExposureResponse, failed_reading, fit, response_path, signal_above_dark
 from dimage5400.scanner import Calibration, Exposure, Progress, Scanner, ScannerError, ScanStopped, _noop
 
 # Raw counts the clearest metered film may reach: the converter clips at 65535 and the
@@ -74,7 +82,7 @@ def meter(
     bright = np.percentile(inner.reshape(-1, 3), 99.5, axis=0)
     gains = METER_TARGET / np.maximum(bright * cal.white.max(axis=0), 1.0)
     r, g, b = (_exposure_for_gain(float(x), scanner.model) for x in gains)
-    return Exposure(r, g, b, 100)
+    return applied_exposure(Exposure(r, g, b, 100), scanner.model)
 
 
 def mm_to_units(mm: float) -> int:
@@ -191,7 +199,7 @@ class SlotSurvey:
     """What one holder slot holds, from a quick scan with no film profile."""
 
     slot: int
-    level: float  # median green transmission over the slot, 1.0 = no film
+    level: float  # median green transmission over the slot, 1.0 = the calibration's light
     open_rows: float  # share of the slot's rows with no film in them
     unevenness: float  # spread of block means over the film part, relative to its level
 
@@ -201,13 +209,18 @@ class SlotSurvey:
 # the profile it is for; a picture 29%.
 BASE_UNEVENNESS = 0.10
 OPEN_SHARE = 0.2
+# A row has no film in it when it reaches this share of the brightest slot's level, and at
+# least OPEN_FLOOR. The holder's opening passes less light than the calibration, which reads
+# with no holder, so open rows sit below 1.0; colour negative base sits far below the floor.
+OPEN_RATIO = 0.9
+OPEN_FLOOR = 0.5
 
 
 def survey_slots(scanner: Scanner, *, progress: Progress = _noop, cancel: threading.Event | None = None) -> list[SlotSurvey]:
     """Scan every slot of the loaded holder at 675 dpi and describe each."""
     cal = calibration_for(scanner, False)
     holder = scanner.holder()
-    out = []
+    greens = []
     for slot in range(1, holder.frames + 1):
         if cancel is not None and cancel.is_set():
             raise ScanStopped("survey stopped")
@@ -216,23 +229,24 @@ def survey_slots(scanner: Scanner, *, progress: Progress = _noop, cancel: thread
         raw = scanner.scan(scanner.frame_window(675, exposure=Exposure()), cancel=cancel)
         rgb, _ = correct(raw, cal, None, film_in_path=False)
         green = rgb[..., 1]
-        h, w = green.shape
-        inner = green[:, w // 10 : w - w // 10]
-        rows = np.median(inner, axis=1)
-        film_rows = rows < 0.9
-        film = inner[film_rows]
-        if film.shape[0] >= 32:
-            bh = film.shape[0] // 16 * 16
-            bw = film.shape[1] // 16 * 16
-            blocks = film[:bh, :bw].reshape(16, bh // 16, 16, bw // 16).mean(axis=(1, 3))
-            unevenness = float(blocks.std() / max(blocks.mean(), 1e-6))
-        else:
-            unevenness = float("inf")
-        out.append(
-            SlotSurvey(slot=slot, level=float(np.median(inner)), open_rows=float(1 - film_rows.mean()), unevenness=unevenness)
-        )
+        w = green.shape[1]
+        greens.append(green[:, w // 10 : w - w // 10])
     progress(1.0, "Looking at slots")
-    return out
+    open_level = max(OPEN_FLOOR, OPEN_RATIO * max(float(np.median(g)) for g in greens))
+    return [_describe(slot, inner, open_level) for slot, inner in enumerate(greens, start=1)]
+
+
+def _describe(slot: int, inner: np.ndarray, open_level: float) -> SlotSurvey:
+    film_rows = np.median(inner, axis=1) < open_level
+    film = inner[film_rows]
+    if film.shape[0] >= 32:
+        bh = film.shape[0] // 16 * 16
+        bw = film.shape[1] // 16 * 16
+        blocks = film[:bh, :bw].reshape(16, bh // 16, 16, bw // 16).mean(axis=(1, 3))
+        unevenness = float(blocks.std() / max(blocks.mean(), 1e-6))
+    else:
+        unevenness = float("inf")
+    return SlotSurvey(slot=slot, level=float(np.median(inner)), open_rows=float(1 - film_rows.mean()), unevenness=unevenness)
 
 
 def pick_profile_slots(survey: list[SlotSurvey]) -> tuple[int, int]:
@@ -244,14 +258,14 @@ def pick_profile_slots(survey: list[SlotSurvey]) -> tuple[int, int]:
     empty = max(survey, key=lambda s: s.open_rows)
     if empty.open_rows < OPEN_SHARE:
         raise ValueError("no slot is empty, or open over enough of its length: leave one slot without film")
-    candidates = [s for s in survey if s.slot != empty.slot and 0.03 < s.level < 0.9 and s.open_rows < 0.5]
+    candidates = [s for s in survey if s.slot != empty.slot and 0.03 < s.level < OPEN_RATIO * empty.level and s.open_rows < 0.5]
     if not candidates:
         raise ValueError("no slot holds film: put a strip with a clear frame in the holder")
     base = min(candidates, key=lambda s: s.unevenness)
     if base.unevenness > BASE_UNEVENNESS:
         raise ValueError(
             f"no slot holds clear film base (the most even, slot {base.slot}, varies {base.unevenness:.1%}):"
-            " use an unexposed frame or the leader"
+            " use developed film with no image on it, such as the unexposed end of a negative roll"
         )
     return base.slot, empty.slot
 
@@ -262,21 +276,51 @@ def measure_exposure_response(
     """Scan `slot` at each of EXPOSURES and save the unit's own exposure response.
 
     Any film that leaves light through works; clear film base or an empty slot may clip at the
-    top exposures, and the channels that do are left out.
+    top exposures, and the channels that do are left out. The measurement stops at the first
+    exposure that gives no real scan, and the ceiling goes no higher than the last good one.
+    If the unit stops answering, what was measured up to then is saved before the error goes on.
     """
     cal = calibration_for(scanner, False)
     scanner.select_frame(slot)
     y, length = scanner.max_lines // 4, scanner.max_lines // 2
-    raws = []
-    for i, e in enumerate(EXPOSURES):
-        if cancel is not None and cancel.is_set():
-            raise ScanStopped("measurement stopped")
-        progress(i / len(EXPOSURES), "Measuring exposure")
-        window = scanner.frame_window(675, y=y, length=length, exposure=Exposure(e, e, e, EXPOSURE_NOMINAL))
-        raws.append(scanner.scan(window, cancel=cancel).rgb)
+    raws: list[np.ndarray] = []
+    seconds: list[float] = []
+    dark = None
+    failed_at, failure = None, ""
+    try:
+        for i, e in enumerate(EXPOSURES):
+            if cancel is not None and cancel.is_set():
+                raise ScanStopped("measurement stopped")
+            progress(i / len(EXPOSURES), "Measuring exposure")
+            window = scanner.frame_window(675, y=y, length=length, exposure=Exposure(e, e, e, EXPOSURE_NOMINAL))
+            if dark is None:
+                dark = _bin_to_window(cal.dark, window.x, OPTICAL_DPI // window.dpi, window.pixels)
+            start = time.monotonic()
+            rgb = scanner.scan(window, cancel=cancel).rgb
+            seconds.append(time.monotonic() - start)
+            why = failed_reading(raws[0], rgb, dark, seconds) if raws else None
+            if why is not None:
+                failed_at, failure = e, why
+                break
+            raws.append(rgb)
+    except InterruptedError:
+        raise
+    except (ScannerError, OSError) as exc:
+        # A USB timeout is an OSError. The unit needs switching off and on after one.
+        if len(raws) >= 3:
+            _save_response(scanner, raws, dark, EXPOSURES[len(raws)], f"the scanner stopped answering ({exc})")
+        raise
     progress(1.0, "Measuring exposure")
-    dark = _bin_to_window(cal.dark, window.x, OPTICAL_DPI // window.dpi, window.pixels)
-    response = fit(EXPOSURES, signal_above_dark(raws, dark))
+    if len(raws) < 3:
+        raise ValueError(f"no real scan above exposure {EXPOSURES[len(raws) - 1]}: {failure}")
+    return _save_response(scanner, raws, dark, failed_at, failure)
+
+
+def _save_response(
+    scanner: Scanner, raws: list[np.ndarray], dark: np.ndarray, failed_at: int | None, failure: str
+) -> ExposureResponse:
+    response = fit(EXPOSURES[: len(raws)], signal_above_dark(raws, dark))
+    response = replace(response, failed_at=failed_at, failure=failure)
     response.save(response_path(scanner.model))
     scanner.model = replace(scanner.model, exposure_ceiling=response.ceiling, ceiling_gain=response.ceiling_gain)
     return response
