@@ -37,6 +37,8 @@ class Model:
     mirrored: bool = False
     # The unit exposes all three colours at the lowest of the window's three exposures.
     shared_exposure: bool = False
+    # Whether a unit's own ceiling may be measured and used in place of `exposure_ceiling`.
+    measured_ceiling: bool = True
 
 
 GRAIN_DISSOLVER = 0x01
@@ -56,8 +58,12 @@ ELITE_5400_II = Model(
     motor_ramps=False,
     data_stem="",
     exposure_ceiling=200,
+    # The same within 2% with the original lamp and two LED conversions. The unit can lock up
+    # well above this (seen after 394, and at 320 and 330), while the extra signal gains almost
+    # nothing over film grain, so nothing measures or uses a higher setting.
     ceiling_gain=1.975,
     shared_exposure=True,
+    measured_ceiling=False,
 )
 
 ELITE_5400 = Model(

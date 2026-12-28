@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -19,7 +20,15 @@ from dimage5400.process import (
     exposure_gain,
 )
 from dimage5400.protocol import EXPOSURE_NOMINAL, OPTICAL_DPI
-from dimage5400.response import EXPOSURES, ExposureResponse, failed_reading, fit, response_path, signal_above_dark
+from dimage5400.response import (
+    EXPOSURES,
+    MAX_MISFIT,
+    ExposureResponse,
+    failed_reading,
+    fit,
+    response_path,
+    signal_above_dark,
+)
 from dimage5400.scanner import Calibration, Exposure, Progress, Scanner, ScannerError, ScanStopped, _noop
 
 # Raw counts the clearest metered film may reach: the converter clips at 65535 and the
@@ -70,12 +79,13 @@ def meter(
     y: int = 0,
     length: int | None = None,
     grain_dissolver: bool = False,
+    progress: Progress = _noop,
     cancel: threading.Event | None = None,
 ) -> Exposure:
     """Per-channel exposure that puts the frame's clearest film just under full scale."""
     cal = calibration_for(scanner, grain_dissolver)
     window = scanner.frame_window(675, y=y, length=length, exposure=Exposure(), grain_dissolver=grain_dissolver)
-    raw = scanner.scan(window, cancel=cancel)
+    raw = scanner.scan(window, progress=lambda f, message: progress(f, "Metering"), cancel=cancel)
     rgb, _ = correct(raw, cal, profile)
     h, w = rgb.shape[:2]
     inner = rgb[h // 20 : h - h // 20, w // 20 : w - w // 20]
@@ -174,7 +184,10 @@ def _scan_frame(
     check()
     if exposure is None:
         progress(0.0, "Metering")
-        exposure = meter(scanner, profile, y=y, length=length, grain_dissolver=grain_dissolver, cancel=cancel)
+        exposure = meter(scanner, profile, y=y, length=length, grain_dissolver=grain_dissolver, progress=progress, cancel=cancel)
+    # Signal stops rising at the ceiling, and a unit can lock up beyond it.
+    top = scanner.model.exposure_ceiling
+    exposure = replace(exposure, r=min(exposure.r, top), g=min(exposure.g, top), b=min(exposure.b, top))
 
     curve = None
     if autofocus and focus is None:
@@ -280,6 +293,8 @@ def measure_exposure_response(
     exposure that gives no real scan, and the ceiling goes no higher than the last good one.
     If the unit stops answering, what was measured up to then is saved before the error goes on.
     """
+    if not scanner.model.measured_ceiling:
+        raise ValueError(f"the {scanner.model.name} uses a fixed limit of {scanner.model.exposure_ceiling}")
     cal = calibration_for(scanner, False)
     scanner.select_frame(slot)
     y, length = scanner.max_lines // 4, scanner.max_lines // 2
@@ -308,7 +323,8 @@ def measure_exposure_response(
     except (ScannerError, OSError) as exc:
         # A USB timeout is an OSError. The unit needs switching off and on after one.
         if len(raws) >= 3:
-            _save_response(scanner, raws, dark, EXPOSURES[len(raws)], f"the scanner stopped answering ({exc})")
+            with contextlib.suppress(ValueError):
+                _save_response(scanner, raws, dark, EXPOSURES[len(raws)], f"the scanner stopped answering ({exc})")
         raise
     progress(1.0, "Measuring exposure")
     if len(raws) < 3:
@@ -321,6 +337,8 @@ def _save_response(
 ) -> ExposureResponse:
     response = fit(EXPOSURES[: len(raws)], signal_above_dark(raws, dark))
     response = replace(response, failed_at=failed_at, failure=failure)
+    if response.misfit > MAX_MISFIT:
+        raise ValueError(f"the readings stray {response.misfit:.0%} from a straight line")
     response.save(response_path(scanner.model))
     scanner.model = replace(scanner.model, exposure_ceiling=response.ceiling, ceiling_gain=response.ceiling_gain)
     return response

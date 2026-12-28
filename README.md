@@ -11,8 +11,8 @@ Supported: preview and full scans at 675–5400 dpi, 16-bit RGB plus infrared, a
 exposure, the 5400's Grain Dissolver, and a per-scanner film-path profile that removes uneven
 light (useful on units with an aged lamp or an LED conversion).
 
-Tested on one Elite 5400 (LED-converted) and one Elite 5400 II. Reports from other units are very
-welcome.
+Tested on one Elite 5400 (LED-converted) and one Elite 5400 II (with its original lamp, then with
+two LED conversions). Reports from other units are very welcome.
 
 ## Install
 
@@ -70,10 +70,9 @@ scans and cancels out; what stays put belongs to the scanner. Each colour keeps 
 repeats between the two passes and drops what doesn't, so no settings are needed for different
 lamps.
 
-The first pass also measures the unit's exposure response, which auto exposure then uses. Some
-replacement lamps can't drive the longest exposures: the measurement stops at the first one that
-gives no real scan and keeps auto exposure below it. On the 5400, run it once more with
-`--grain-dissolver`.
+On the 5400, the first pass also measures the unit's exposure response, which auto exposure then
+uses, and you run the profile once more with `--grain-dissolver`. The 5400 II uses a fixed exposure
+limit instead, because long exposures can lock that scanner up.
 
 Profiles and calibrations are saved in `~/.local/share/dimage5400/` (`%LOCALAPPDATA%\dimage5400\`
 on Windows). They describe one physical scanner, so don't share them between units.

@@ -4,6 +4,8 @@ Signal is proportional to exposure up to 100 and rises in a straight line above 
 stops at a ceiling. Where that ceiling sits and how much signal it gives depend on the lamp:
 an aged CCFL and a replacement LED differ from the scanner they came in. `measure` scans one
 slot at a row of exposures; `with_response` puts the result in place of the model's figures.
+
+The 5400 II is left out (`Model.measured_ceiling`): long exposures can lock it up.
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ CLIP = 62_000
 
 # Gains this close to the highest one count as on the plateau.
 PLATEAU = 0.97
+
+# A fit whose points stray further than this from its line is not a response: some scans failed.
+MAX_MISFIT = 0.10
 
 # Signal never falls as exposure rises: a reading this far under an earlier one is a bad scan.
 DROP = 0.97
@@ -77,11 +82,16 @@ def response_path(model: Model) -> Path:
 
 
 def with_response(model: Model) -> Model:
-    """`model` with this unit's measured ceiling, when one has been measured."""
-    path = readable(response_path(model))
+    """`model` with this unit's measured ceiling, when one has been measured and makes sense.
+
+    0.1.0 measured the 5400 II too, and saved failed scans as readings; such files are ignored.
+    """
+    path = readable(response_path(model)) if model.measured_ceiling else None
     if path is None:
         return model
     r = ExposureResponse.load(path)
+    if r.misfit > MAX_MISFIT:
+        return model
     return replace(model, exposure_ceiling=r.ceiling, ceiling_gain=r.ceiling_gain)
 
 

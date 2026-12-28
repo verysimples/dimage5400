@@ -94,7 +94,7 @@ def open_reference(empty: np.ndarray) -> np.ndarray:
 def cmd_profile(scanner: Scanner, args) -> None:
     """Measure the film profile from clear film base and an empty slot, found in the holder or
     given with `--frame` and `--empty`; then turn the strip and run again. The first pass also
-    measures the unit's exposure response."""
+    measures the exposure response of a model that allows it."""
 
     gd = args.grain_dissolver
     cal = scanner.calibration_for(gd)
@@ -123,7 +123,7 @@ def cmd_profile(scanner: Scanner, args) -> None:
     base, empty = _profile_slots(scanner, args)
     if base is None or empty is None:
         return
-    if tag == "a" and not gd and not args.keep_exposure:
+    if tag == "a" and not gd and not args.keep_exposure and scanner.model.measured_ceiling:
         _measure_exposure(scanner, base)
     np.save(store / f"{tag}_base.npy", grab(base))
     np.save(store / f"{tag}_empty.npy", grab(empty))
@@ -235,7 +235,7 @@ def main(argv: list[str] | None = None) -> None:
     pr.add_argument("--work", help="where the two passes are kept between runs")
     pr.add_argument("--grain-dissolver", action="store_true", help="Elite 5400: profile with the light diffused")
     pr.add_argument("--yes", action="store_true", help="use the slots found without asking")
-    pr.add_argument("--keep-exposure", action="store_true", help="skip measuring the exposure response")
+    pr.add_argument("--keep-exposure", action="store_true", help="skip measuring the exposure response (the 5400 II never does)")
     pr.add_argument(
         "--smooth", type=int, metavar="PX", help="fixed smoothing in sensor pixels instead of choosing it from the scans"
     )
